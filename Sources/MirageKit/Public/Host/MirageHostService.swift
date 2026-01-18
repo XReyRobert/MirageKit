@@ -102,8 +102,6 @@ public final class MirageHostService {
     /// This allows the app to resize and center the window via Accessibility API.
     public var onResizeWindowForStream: ((MirageWindow, CGSize) -> Void)?
 
-    /// Optional callback for observing input events received from clients.
-    public var onInputReceived: ((StreamID, MirageInputEvent, MirageWindow, MirageConnectedClient) -> Void)?
 
     private let advertiser: BonjourAdvertiser
     var udpListener: NWListener?
@@ -1478,7 +1476,6 @@ public final class MirageHostService {
 
             // Call the fast input handler (set by AppState)
             // Pass the cache entry which includes window, contentRect, etc.
-            onInputReceived?(inputMessage.streamID, inputMessage.event, cacheEntry.window, client)
             if let handler = _onInputEvent {
                 handler(inputMessage.event, cacheEntry.window, client)
             } else {

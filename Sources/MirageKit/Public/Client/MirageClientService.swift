@@ -140,16 +140,6 @@ public final class MirageClientService {
     /// Callback with full stream start details (including dimensions and min sizes).
     public var onStreamStartedDetailed: ((MirageStreamStartedInfo) -> Void)?
 
-    /// Allow input to be sent even when decoder is in a blocked state.
-    /// Useful for debugging or apps that want to force input through.
-    public var allowInputWhenBlocked: Bool = false
-
-    /// Callback when an input event is sent from the client.
-    public var onInputSent: ((StreamID, MirageInputEvent) -> Void)?
-
-    /// Callback when an input event is blocked due to decoder state.
-    public var onInputBlocked: ((StreamID, MirageInputEvent) -> Void)?
-
     /// Client delegate for events
     public weak var delegate: MirageClientDelegate?
 
@@ -1373,8 +1363,7 @@ public final class MirageClientService {
 
         // Block input when decoder is unhealthy - user can't see what they're clicking
         // This prevents accidental clicks during resize, keyframe recovery, or decode errors
-        if isInputBlocked(for: streamID) && !allowInputWhenBlocked {
-            onInputBlocked?(streamID, event)
+        if isInputBlocked(for: streamID) {
             return  // Silently block - decoder is awaiting keyframe or has errors
         }
 
@@ -1404,7 +1393,7 @@ public final class MirageClientService {
 
         // Block input when decoder is unhealthy - user can't see what they're clicking
         // This prevents accidental clicks during resize, keyframe recovery, or decode errors
-        if isInputBlocked(for: streamID) && !allowInputWhenBlocked {
+        if isInputBlocked(for: streamID) {
             return  // Silently block - decoder is awaiting keyframe or has errors
         }
 
@@ -1422,7 +1411,6 @@ public final class MirageClientService {
 
             // Send without waiting for completion - .idempotent doesn't block
             connection.send(content: data, completion: .idempotent)
-            onInputSent?(streamID, event)
         } catch {
             MirageLogger.error(.client, "Failed to send input: \(error)")
         }

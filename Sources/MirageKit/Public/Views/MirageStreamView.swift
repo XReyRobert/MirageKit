@@ -839,9 +839,6 @@ public class InputCapturingView: UIView {
     /// Whether input should snap to the dock edge.
     public var dockSnapEnabled: Bool = false
 
-    /// Whether to map input coordinates using contentRect (iOS only).
-    public var useContentRectForInput: Bool = true
-
     // Cursor state from host
     private var currentCursorType: MirageCursorType = .arrow
     private var cursorIsVisible: Bool = true
@@ -2025,9 +2022,6 @@ public struct MirageStreamViewRepresentable: NSViewRepresentable {
     /// Callback when drawable size changes - reports actual pixel dimensions
     public var onDrawableSizeChanged: ((CGSize) -> Void)?
 
-    /// Whether to map input coordinates using contentRect (for padded frames).
-    public var useContentRectForInput: Bool
-
     public init(
         streamID: StreamID,
         latestFrame: Binding<CVPixelBuffer?>,
@@ -2182,9 +2176,6 @@ public struct MirageStreamViewRepresentable: UIViewRepresentable {
     /// Whether input should snap to the dock edge.
     public var dockSnapEnabled: Bool
 
-    /// Whether to map input coordinates using contentRect (for padded frames).
-    public var useContentRectForInput: Bool
-
     public init(
         streamID: StreamID,
         latestFrame: Binding<CVPixelBuffer?>,
@@ -2195,8 +2186,7 @@ public struct MirageStreamViewRepresentable: UIViewRepresentable {
         cursorType: MirageCursorType = .arrow,
         cursorVisible: Bool = true,
         onBecomeActive: (() -> Void)? = nil,
-        dockSnapEnabled: Bool = false,
-        useContentRectForInput: Bool = true
+        dockSnapEnabled: Bool = false
     ) {
         self.streamID = streamID
         self._latestFrame = latestFrame
@@ -2208,7 +2198,6 @@ public struct MirageStreamViewRepresentable: UIViewRepresentable {
         self.cursorVisible = cursorVisible
         self.onBecomeActive = onBecomeActive
         self.dockSnapEnabled = dockSnapEnabled
-        self.useContentRectForInput = useContentRectForInput
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -2241,7 +2230,6 @@ public struct MirageStreamViewRepresentable: UIViewRepresentable {
         uiView.frameProvider = frameProvider
 
         uiView.dockSnapEnabled = dockSnapEnabled
-        uiView.useContentRectForInput = useContentRectForInput
 
         // Also push the frame via SwiftUI observation (works when not dragging)
         if let frame = latestFrame {

@@ -56,8 +56,6 @@ struct HostView: View {
     @State private var selectedWindowID: WindowID?
     @State private var selectedClientID: UUID?
     @State private var errorMessage: String?
-    @State private var hostInputCount: Int = 0
-    @State private var hostLastInput: String = "—"
 
     var body: some View {
         HSplitView {
@@ -168,20 +166,8 @@ struct HostView: View {
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Last input received: \(hostLastInput)")
-                        .font(.caption)
-                    Text("Input count: \(hostInputCount)")
-                        .font(.caption)
-                }
             }
             .padding()
-        }
-        .onAppear {
-            hostService.onInputReceived = { _, event, _, _ in
-                hostInputCount += 1
-                hostLastInput = String(describing: event)
-            }
         }
     }
 
@@ -219,11 +205,7 @@ struct ClientView: View {
     @State private var selectedHostID: UUID?
     @State private var selectedWindowID: WindowID?
     @State private var errorMessage: String?
-    @State private var allowInputWhenBlocked: Bool = true
     @State private var useContentRectForInput: Bool = true
-    @State private var clientInputCount: Int = 0
-    @State private var clientBlockedCount: Int = 0
-    @State private var clientLastInput: String = "—"
 
     var body: some View {
         HSplitView {
@@ -246,19 +228,8 @@ struct ClientView: View {
                     }
                 }
 
-                Toggle("Allow input when decoder blocked", isOn: $allowInputWhenBlocked)
-                    .onChange(of: allowInputWhenBlocked) { _, newValue in
-                        clientService.allowInputWhenBlocked = newValue
-                    }
-
                 Toggle("Map input using contentRect", isOn: $useContentRectForInput)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Last input sent: \(clientLastInput)")
-                        .font(.caption)
-                    Text("Input sent: \(clientInputCount)  Blocked: \(clientBlockedCount)")
-                        .font(.caption)
-                }
 
                 Text("Discovered Hosts")
                     .font(.headline)
@@ -360,16 +331,7 @@ struct ClientView: View {
         }
         .onAppear {
             discovery.startDiscovery()
-            clientService.allowInputWhenBlocked = allowInputWhenBlocked
             windowManager.configure(clientService: clientService, sessionStore: clientService.sessionStore)
-            clientService.onInputSent = { _, event in
-                clientInputCount += 1
-                clientLastInput = String(describing: event)
-            }
-            clientService.onInputBlocked = { _, event in
-                clientBlockedCount += 1
-                clientLastInput = "BLOCKED \(String(describing: event))"
-            }
             clientService.onStreamStartedDetailed = { started in
                 let window = clientService.availableWindows.first { $0.id == started.windowID }
                     ?? MirageWindow(
