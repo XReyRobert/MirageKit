@@ -2022,6 +2022,9 @@ public struct MirageStreamViewRepresentable: NSViewRepresentable {
     /// Callback when drawable size changes - reports actual pixel dimensions
     public var onDrawableSizeChanged: ((CGSize) -> Void)?
 
+    /// Whether to map input coordinates using contentRect (for padded frames).
+    public var useContentRectForInput: Bool
+
     public init(
         streamID: StreamID,
         latestFrame: Binding<CVPixelBuffer?>,
@@ -2111,9 +2114,9 @@ public struct MirageStreamViewRepresentable: NSViewRepresentable {
                         height: min(rawRect.height, fullRect.height - max(0, min(rawRect.origin.y, fullRect.height)))
                     )
                     let finalRect = clippedRect.isEmpty ? fullRect : clippedRect
-                    let normalizedYTopLeft = finalRect.origin.y / fullRect.height
-                    let normalizedHeight = finalRect.size.height / fullRect.height
-                    let normalizedYBottomLeft = 1.0 - (normalizedYTopLeft + normalizedHeight)
+                    let normalizedYTopLeft = Double(finalRect.origin.y / fullRect.height)
+                    let normalizedHeight = Double(finalRect.size.height / fullRect.height)
+                    let normalizedYBottomLeft = CGFloat(1.0 - (normalizedYTopLeft + normalizedHeight))
                     wrapper.normalizedContentRect = CGRect(
                         x: finalRect.origin.x / fullRect.width,
                         y: normalizedYBottomLeft,
