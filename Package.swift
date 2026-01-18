@@ -14,6 +14,10 @@ let package = Package(
             name: "MirageKit",
             targets: ["MirageKit"]
         ),
+        .executable(
+            name: "MirageDemo",
+            targets: ["MirageDemo"]
+        ),
     ],
     targets: [
         .target(
@@ -21,6 +25,10 @@ let package = Package(
             swiftSettings: [
                 .define("MIRAGEKIT_HOST", .when(platforms: [.macOS])),
             ]
+        ),
+        .executableTarget(
+            name: "MirageDemo",
+            dependencies: ["MirageKit"]
         ),
         .testTarget(
             name: "MirageKitTests",

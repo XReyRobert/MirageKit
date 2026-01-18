@@ -177,6 +177,10 @@ private class ScrollPhysicsCapturingNSView: NSView {
     /// Last known mouse location (normalized) for scroll events
     private var lastMouseLocation: CGPoint?
 
+    /// Normalized content rect within the texture (0-1 UV space)
+    /// Used to map input coordinates to actual content when the texture is padded.
+    var normalizedContentRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+
     /// Size of scrollable area - large enough for extended scrolling before recenter
     private let scrollableSize: CGFloat = 100_000
 
@@ -259,6 +263,20 @@ private class ScrollPhysicsCapturingNSView: NSView {
         recenterIfNeeded(force: lastScrollPosition == .zero)
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window, window.firstResponder !== self {
+            window.makeFirstResponder(self)
+        }
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard bounds.contains(point) else { return nil }
+        return self
+    }
+
     /// Center the scroll view's content offset
     private func recenterIfNeeded(force: Bool = false) {
         guard bounds.width > 0 && bounds.height > 0 else { return }
@@ -304,12 +322,8 @@ private class ScrollPhysicsCapturingNSView: NSView {
         let momentumPhase = MirageScrollPhase(from: event.momentumPhase)
 
         // Get mouse location and normalize to 0-1 within view bounds
-        let locationInView = convert(event.locationInWindow, from: nil)
         if bounds.width > 0 && bounds.height > 0 {
-            lastMouseLocation = CGPoint(
-                x: locationInView.x / bounds.width,
-                y: 1.0 - (locationInView.y / bounds.height)  // Flip Y for normalized coords
-            )
+            lastMouseLocation = normalizedLocation(from: event)
         }
 
         // Forward to scroll view for physics processing
@@ -335,6 +349,7 @@ private class ScrollPhysicsCapturingNSView: NSView {
     // MARK: - Mouse Event Handling
 
     override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
         let location = normalizedLocation(from: event)
         let mouseEvent = MirageMouseEvent(
             button: .left,
@@ -380,6 +395,7 @@ private class ScrollPhysicsCapturingNSView: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
         let location = normalizedLocation(from: event)
         let mouseEvent = MirageMouseEvent(
             button: .right,
@@ -413,6 +429,7 @@ private class ScrollPhysicsCapturingNSView: NSView {
     }
 
     override func otherMouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
         let location = normalizedLocation(from: event)
         let mouseEvent = MirageMouseEvent(
             button: MirageMouseButton(rawValue: event.buttonNumber) ?? .middle,
@@ -491,9 +508,24 @@ private class ScrollPhysicsCapturingNSView: NSView {
         guard bounds.width > 0, bounds.height > 0 else {
             return CGPoint(x: 0.5, y: 0.5)
         }
-        return CGPoint(
+        let normalized = CGPoint(
             x: locationInView.x / bounds.width,
-            y: 1.0 - (locationInView.y / bounds.height)  // Flip Y for normalized coords
+            y: 1.0 - (locationInView.y / bounds.height)
+        )
+        let rect = normalizedContentRect
+        if rect.width > 0 && rect.height > 0 {
+            let mapped = CGPoint(
+                x: rect.origin.x + normalized.x * rect.width,
+                y: rect.origin.y + normalized.y * rect.height
+            )
+            return CGPoint(
+                x: min(1.0, max(0.0, mapped.x)),
+                y: min(1.0, max(0.0, mapped.y))
+            )
+        }
+        return CGPoint(
+            x: min(1.0, max(0.0, normalized.x)),
+            y: min(1.0, max(0.0, normalized.y))
         )
     }
 
@@ -806,6 +838,9 @@ public class InputCapturingView: UIView {
 
     /// Whether input should snap to the dock edge.
     public var dockSnapEnabled: Bool = false
+
+    /// Whether to map input coordinates using contentRect (iOS only).
+    public var useContentRectForInput: Bool = true
 
     // Cursor state from host
     private var currentCursorType: MirageCursorType = .arrow
@@ -1990,18 +2025,23 @@ public struct MirageStreamViewRepresentable: NSViewRepresentable {
     /// Callback when drawable size changes - reports actual pixel dimensions
     public var onDrawableSizeChanged: ((CGSize) -> Void)?
 
+    /// Whether to map input coordinates using contentRect (for padded frames).
+    public var useContentRectForInput: Bool
+
     public init(
         streamID: StreamID,
         latestFrame: Binding<CVPixelBuffer?>,
         contentRect: CGRect = .zero,
         onInputEvent: ((MirageInputEvent) -> Void)? = nil,
-        onDrawableSizeChanged: ((CGSize) -> Void)? = nil
+        onDrawableSizeChanged: ((CGSize) -> Void)? = nil,
+        useContentRectForInput: Bool = true
     ) {
         self.streamID = streamID
         self._latestFrame = latestFrame
         self.contentRect = contentRect
         self.onInputEvent = onInputEvent
         self.onDrawableSizeChanged = onDrawableSizeChanged
+        self.useContentRectForInput = useContentRectForInput
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -2032,7 +2072,7 @@ public struct MirageStreamViewRepresentable: NSViewRepresentable {
         wrapper.onScroll = { [weak coordinator = context.coordinator] deltaX, deltaY, location, phase, momentumPhase, isPrecise in
             let event = MirageScrollEvent(
                 deltaX: deltaX,
-                deltaY: deltaY,
+                deltaY: -deltaY,
                 location: location,
                 phase: phase,
                 momentumPhase: momentumPhase,
@@ -2047,6 +2087,7 @@ public struct MirageStreamViewRepresentable: NSViewRepresentable {
             coordinator?.onInputEvent?(event)
         }
 
+        context.coordinator.wrapper = wrapper
         return wrapper
     }
 
@@ -2061,6 +2102,32 @@ public struct MirageStreamViewRepresentable: NSViewRepresentable {
         if let frame = latestFrame, let metalView = context.coordinator.metalView {
             metalView.updateFrame(frame, contentRect: contentRect)
             metalView.setNeedsDisplay(metalView.bounds)
+
+            if let wrapper = context.coordinator.wrapper {
+                let width = CVPixelBufferGetWidth(frame)
+                let height = CVPixelBufferGetHeight(frame)
+                if width > 0 && height > 0 {
+                    let fullRect = CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height))
+                    let effectiveContentRect = useContentRectForInput ? contentRect : fullRect
+                    let rawRect = effectiveContentRect.isEmpty ? fullRect : effectiveContentRect
+                    let clippedRect = CGRect(
+                        x: max(0, min(rawRect.origin.x, fullRect.width)),
+                        y: max(0, min(rawRect.origin.y, fullRect.height)),
+                        width: min(rawRect.width, fullRect.width - max(0, min(rawRect.origin.x, fullRect.width))),
+                        height: min(rawRect.height, fullRect.height - max(0, min(rawRect.origin.y, fullRect.height)))
+                    )
+                    let finalRect = clippedRect.isEmpty ? fullRect : clippedRect
+                    let normalizedYTopLeft = finalRect.origin.y / fullRect.height
+                    let normalizedHeight = finalRect.size.height / fullRect.height
+                    let normalizedYBottomLeft = 1.0 - (normalizedYTopLeft + normalizedHeight)
+                    wrapper.normalizedContentRect = CGRect(
+                        x: finalRect.origin.x / fullRect.width,
+                        y: normalizedYBottomLeft,
+                        width: finalRect.size.width / fullRect.width,
+                        height: normalizedHeight
+                    )
+                }
+            }
         }
     }
 
@@ -2068,6 +2135,7 @@ public struct MirageStreamViewRepresentable: NSViewRepresentable {
         var onDrawableSizeChanged: ((CGSize) -> Void)?
         var onInputEvent: ((MirageInputEvent) -> Void)?
         weak var metalView: MirageMetalView?
+        fileprivate weak var wrapper: ScrollPhysicsCapturingNSView?
 
         init(onDrawableSizeChanged: ((CGSize) -> Void)?, onInputEvent: ((MirageInputEvent) -> Void)?) {
             self.onDrawableSizeChanged = onDrawableSizeChanged
@@ -2114,6 +2182,9 @@ public struct MirageStreamViewRepresentable: UIViewRepresentable {
     /// Whether input should snap to the dock edge.
     public var dockSnapEnabled: Bool
 
+    /// Whether to map input coordinates using contentRect (for padded frames).
+    public var useContentRectForInput: Bool
+
     public init(
         streamID: StreamID,
         latestFrame: Binding<CVPixelBuffer?>,
@@ -2124,7 +2195,8 @@ public struct MirageStreamViewRepresentable: UIViewRepresentable {
         cursorType: MirageCursorType = .arrow,
         cursorVisible: Bool = true,
         onBecomeActive: (() -> Void)? = nil,
-        dockSnapEnabled: Bool = false
+        dockSnapEnabled: Bool = false,
+        useContentRectForInput: Bool = true
     ) {
         self.streamID = streamID
         self._latestFrame = latestFrame
@@ -2136,6 +2208,7 @@ public struct MirageStreamViewRepresentable: UIViewRepresentable {
         self.cursorVisible = cursorVisible
         self.onBecomeActive = onBecomeActive
         self.dockSnapEnabled = dockSnapEnabled
+        self.useContentRectForInput = useContentRectForInput
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -2168,6 +2241,7 @@ public struct MirageStreamViewRepresentable: UIViewRepresentable {
         uiView.frameProvider = frameProvider
 
         uiView.dockSnapEnabled = dockSnapEnabled
+        uiView.useContentRectForInput = useContentRectForInput
 
         // Also push the frame via SwiftUI observation (works when not dragging)
         if let frame = latestFrame {

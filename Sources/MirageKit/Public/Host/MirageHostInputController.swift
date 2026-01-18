@@ -475,7 +475,13 @@ public final class MirageHostInputController: @unchecked Sendable {
     // MARK: - Input Handling
 
     private func handleInput(_ event: MirageInputEvent, window: MirageWindow) {
-        let windowFrame = window.frame
+        let resolvedFrame = currentWindowFrame(for: window.id) ?? window.frame
+
+        if !framesAreClose(resolvedFrame, window.frame) {
+            Task { @MainActor [weak hostService] in
+                hostService?.updateInputCacheFrame(windowID: window.id, newFrame: resolvedFrame)
+            }
+        }
 
         accessibilityQueue.async { [weak self] in
             guard let self else { return }
@@ -485,38 +491,38 @@ public final class MirageHostInputController: @unchecked Sendable {
                 self.flushPendingMouseMove()
                 self.clearUnexpectedSystemModifiers()
                 self.activateWindow(windowID: window.id, app: window.application)
-                self.injectMouseEvent(.leftMouseDown, e, windowFrame, windowID: window.id, app: window.application)
+                self.injectMouseEvent(.leftMouseDown, e, resolvedFrame, windowID: window.id, app: window.application)
             case .mouseUp(let e):
                 self.flushPendingMouseMove()
-                self.injectMouseEvent(.leftMouseUp, e, windowFrame, windowID: window.id, app: window.application)
+                self.injectMouseEvent(.leftMouseUp, e, resolvedFrame, windowID: window.id, app: window.application)
             case .rightMouseDown(let e):
                 self.flushPendingMouseMove()
                 self.clearUnexpectedSystemModifiers()
                 self.activateWindow(windowID: window.id, app: window.application)
-                self.injectMouseEvent(.rightMouseDown, e, windowFrame, windowID: window.id, app: window.application)
+                self.injectMouseEvent(.rightMouseDown, e, resolvedFrame, windowID: window.id, app: window.application)
             case .rightMouseUp(let e):
                 self.flushPendingMouseMove()
-                self.injectMouseEvent(.rightMouseUp, e, windowFrame, windowID: window.id, app: window.application)
+                self.injectMouseEvent(.rightMouseUp, e, resolvedFrame, windowID: window.id, app: window.application)
             case .otherMouseDown(let e):
                 self.flushPendingMouseMove()
                 self.clearUnexpectedSystemModifiers()
                 self.activateWindow(windowID: window.id, app: window.application)
-                self.injectMouseEvent(.otherMouseDown, e, windowFrame, windowID: window.id, app: window.application)
+                self.injectMouseEvent(.otherMouseDown, e, resolvedFrame, windowID: window.id, app: window.application)
             case .otherMouseUp(let e):
                 self.flushPendingMouseMove()
-                self.injectMouseEvent(.otherMouseUp, e, windowFrame, windowID: window.id, app: window.application)
+                self.injectMouseEvent(.otherMouseUp, e, resolvedFrame, windowID: window.id, app: window.application)
 
             case .mouseMoved(let e):
-                self.batchMouseMove(.mouseMoved, e, windowFrame, windowID: window.id, app: window.application)
+                self.batchMouseMove(.mouseMoved, e, resolvedFrame, windowID: window.id, app: window.application)
             case .mouseDragged(let e):
-                self.batchMouseMove(.leftMouseDragged, e, windowFrame, windowID: window.id, app: window.application)
+                self.batchMouseMove(.leftMouseDragged, e, resolvedFrame, windowID: window.id, app: window.application)
             case .rightMouseDragged(let e):
-                self.batchMouseMove(.rightMouseDragged, e, windowFrame, windowID: window.id, app: window.application)
+                self.batchMouseMove(.rightMouseDragged, e, resolvedFrame, windowID: window.id, app: window.application)
             case .otherMouseDragged(let e):
-                self.batchMouseMove(.otherMouseDragged, e, windowFrame, windowID: window.id, app: window.application)
+                self.batchMouseMove(.otherMouseDragged, e, resolvedFrame, windowID: window.id, app: window.application)
 
             case .scrollWheel(let e):
-                self.batchScroll(e, windowFrame, app: window.application)
+                self.batchScroll(e, resolvedFrame, app: window.application)
 
             case .keyDown(let e):
                 self.flushPendingMouseMove()
@@ -529,10 +535,10 @@ public final class MirageHostInputController: @unchecked Sendable {
                 self.injectFlagsChanged(modifiers, app: window.application)
 
             case .magnify(let e):
-                self.handleMagnifyGesture(e, windowFrame: windowFrame)
+                self.handleMagnifyGesture(e, windowFrame: resolvedFrame)
 
             case .rotate(let e):
-                self.handleRotateGesture(e, windowFrame: windowFrame)
+                self.handleRotateGesture(e, windowFrame: resolvedFrame)
 
             case .windowResize, .relativeResize, .pixelResize:
                 break
@@ -1031,7 +1037,10 @@ public final class MirageHostInputController: @unchecked Sendable {
         guard let app,
               let runningApp = NSRunningApplication(processIdentifier: app.id) else { return }
 
-        runningApp.activate()
+        let didActivate = runningApp.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        if !didActivate {
+            MirageLogger.host("Failed to activate app \(app.name) (\(app.id)) for window \(windowID)")
+        }
 
         let appElement = AXUIElementCreateApplication(app.id)
         AXUIElementSetAttributeValue(appElement, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
@@ -1040,6 +1049,7 @@ public final class MirageHostInputController: @unchecked Sendable {
             AXUIElementPerformAction(axWindow, kAXRaiseAction as CFString)
             AXUIElementSetAttributeValue(axWindow, kAXMainAttribute as CFString, kCFBooleanTrue)
         } else {
+            MirageLogger.host("AX window not found for windowID \(windowID), falling back to CGS bring-to-front")
             Task {
                 await MainActor.run {
                     _ = MirageHostService.bringWindowToFront(windowID)

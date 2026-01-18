@@ -26,6 +26,7 @@ public struct MirageStreamContentView: View {
     public let isDesktopStream: Bool
     public let onExitDesktopStream: (() -> Void)?
     public let dockSnapEnabled: Bool
+    public let useContentRectForInput: Bool
 
     /// Content rectangle for current frame (for SCK black bar cropping).
     @State private var contentRect: CGRect = .zero
@@ -74,7 +75,8 @@ public struct MirageStreamContentView: View {
         clientService: MirageClientService,
         isDesktopStream: Bool = false,
         onExitDesktopStream: (() -> Void)? = nil,
-        dockSnapEnabled: Bool = false
+        dockSnapEnabled: Bool = false,
+        useContentRectForInput: Bool = true
     ) {
         self.session = session
         self.sessionStore = sessionStore
@@ -82,6 +84,7 @@ public struct MirageStreamContentView: View {
         self.isDesktopStream = isDesktopStream
         self.onExitDesktopStream = onExitDesktopStream
         self.dockSnapEnabled = dockSnapEnabled
+        self.useContentRectForInput = useContentRectForInput
     }
 
     public var body: some View {
@@ -102,7 +105,8 @@ public struct MirageStreamContentView: View {
                 onBecomeActive: {
                     handleForegroundRecovery()
                 },
-                dockSnapEnabled: dockSnapEnabled
+                dockSnapEnabled: dockSnapEnabled,
+                useContentRectForInput: useContentRectForInput
             )
             .ignoresSafeArea()
             .blur(radius: isResizing ? 20 : 0)
@@ -117,7 +121,8 @@ public struct MirageStreamContentView: View {
                 },
                 onDrawableSizeChanged: { pixelSize in
                     handleDrawableSizeChanged(pixelSize)
-                }
+                },
+                useContentRectForInput: useContentRectForInput
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .blur(radius: isResizing ? 20 : 0)
@@ -200,7 +205,10 @@ public struct MirageStreamContentView: View {
         }
 
 #if os(macOS)
-        guard sessionStore.focusedSessionID == session.id else { return }
+        if sessionStore.focusedSessionID != session.id {
+            sessionStore.setFocusedSession(session.id)
+            clientService.sendInputFireAndForget(.windowFocus, forStream: session.streamID)
+        }
 #else
         if sessionStore.focusedSessionID != session.id {
             sessionStore.setFocusedSession(session.id)

@@ -16,6 +16,7 @@ DerivedData/
 # SwiftPM
 .build/
 .swiftpm/
+build/
 Packages/
 Package.resolved
 
